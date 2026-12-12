@@ -399,7 +399,8 @@ class AWSClient:
 
             if topic.endswith(TOPIC_CALLBACK_REJECTED):
                 _LOGGER.warning(
-                    f"Rejected message for {topic}, Message: {message_payload}"
+                    f"Maytronics cloud rejected a request, Topic: {topic}, "
+                    f"Message: {message_payload}"
                 )
 
             elif topic == self._topic_data.dynamic:
@@ -508,7 +509,12 @@ class AWSClient:
 
         if self._status == ConnectivityStatus.CONNECTED:
             try:
-                if self._awsiot_client is not None:
+                if self._awsiot_client is None:
+                    _LOGGER.warning(
+                        f"Message to {topic} dropped, no MQTT connection yet, Data: {data}"
+                    )
+
+                else:
                     publish_future, packet_id = self._awsiot_client.publish(
                         topic, payload, mqtt.QoS.AT_MOST_ONCE
                     )
@@ -524,8 +530,8 @@ class AWSClient:
                 )
 
         else:
-            _LOGGER.error(
-                f"Failed to publish message: {data} to {topic}, Broker is not connected"
+            _LOGGER.warning(
+                f"Message to {topic} dropped, broker is not connected, Data: {data}"
             )
 
     def _pre_publish_message(self, message_id: int, topic: str, payload: str):
@@ -544,7 +550,13 @@ class AWSClient:
         del self._messages_published[message_id]
 
     def _on_publish_completed(self, publish_future):
-        publish_results = publish_future.result()
+        try:
+            publish_results = publish_future.result()
+
+        except Exception as ex:
+            _LOGGER.warning(f"Message was not delivered to the cloud, Error: {ex}")
+            return
+
         _LOGGER.debug(f"Publish results: {publish_results}")
 
         if publish_results is not None and "packet_id" in publish_results:

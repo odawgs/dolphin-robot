@@ -26,9 +26,11 @@ from homeassistant.const import (
     SERVICE_TURN_ON,
 )
 from homeassistant.core import Event, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import DeviceInfo, EntityDescription
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import slugify
 
@@ -46,6 +48,7 @@ from ..common.consts import (
     CLOCK_HOURS_ICON,
     CLOCK_HOURS_NONE,
     CLOCK_HOURS_TEXT,
+    COMMAND_FOLLOW_UP_DELAYS,
     CONFIGURATION_URL,
     DATA_CYCLE_INFO_CLEANING_MODE,
     DATA_CYCLE_INFO_CLEANING_MODE_DURATION,
@@ -574,7 +577,7 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
             ATTR_ACTIONS: {
                 SERVICE_START: self._vacuum_start,
                 SERVICE_PAUSE: self._vacuum_pause,
-                SERVICE_STOP: self._vacuum_pause,
+                SERVICE_STOP: self._vacuum_stop,
                 SERVICE_SET_FAN_SPEED: self._set_cleaning_mode,
                 SERVICE_LOCATE: self._vacuum_locate,
                 SERVICE_RETURN_TO_BASE: self._pickup,
@@ -827,6 +830,27 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
 
         return result
 
+    def ensure_cloud_connected(self):
+        """Fail the action visibly instead of dropping the command."""
+        if self._aws_client.status != ConnectivityStatus.CONNECTED:
+            _LOGGER.warning(
+                f"Command not sent, Maytronics cloud link is {self._aws_client.status}"
+            )
+
+            raise HomeAssistantError(
+                "The pool robot's cloud link is down, so the command was not sent. "
+                "Try again in a minute."
+            )
+
+    @callback
+    def schedule_command_follow_up(self):
+        """Ask for fresh state shortly after a command instead of waiting for the poll."""
+        for delay in COMMAND_FOLLOW_UP_DELAYS:
+            async_call_later(self.hass, delay, self._async_command_follow_up)
+
+    async def _async_command_follow_up(self, _now):
+        await self._aws_client.update()
+
     async def _set_cleaning_mode(
         self, _entity_description: EntityDescription, fan_speed
     ):
@@ -859,6 +883,8 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
     async def _set_led_intensity(
         self, _entity_description: EntityDescription, intensity: int
     ):
+        self.ensure_cloud_connected()
+
         self._aws_client.set_led_intensity(intensity)
 
     async def _set_clean_mode_cycle_time_data(
@@ -891,6 +917,13 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
         if not is_idle_state:
             self._aws_client.pause()
 
+    async def _vacuum_stop(self, _entity_description: EntityDescription, state):
+        # Always send: Home Assistant's state can be stale, and a stop that is
+        # skipped because HA thinks the robot is docked leaves it running.
+        _LOGGER.debug(f"Stop vacuum, State: {state}")
+
+        self._aws_client.pause()
+
     async def _reset_filter_indicator(self, _entity_description: EntityDescription):
         _LOGGER.debug("Reset filter bag indicator")
 
@@ -899,7 +932,7 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
     async def _vacuum_locate(self, entity_description: EntityDescription):
         led_light_entity = self._get_led_data(None)
 
-        led_light_state = led_light_entity.get(CONF_STATE)
+        led_light_state = led_light_entity.get(ATTR_IS_ON)
 
         if led_light_state:
             _LOGGER.warning(
@@ -943,10 +976,23 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
             )
 
     def _set_system_status_details(self):
+        previous_state = self._system_details.calculated_state
+
         updated = self._system_details.update(self.aws_data)
 
         if updated:
             self._can_load_components = True
+
+            calculated_state = self._system_details.calculated_state
+
+            if (
+                calculated_state == CalculatedState.NOT_RESPONDING
+                and previous_state != CalculatedState.NOT_RESPONDING
+            ):
+                _LOGGER.warning(
+                    "Power supply is on but the robot has not reported in, "
+                    "check the robot and power cycle the power supply"
+                )
 
             _LOGGER.debug(
                 f"System status recalculated, "

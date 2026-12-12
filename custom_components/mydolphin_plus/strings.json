@@ -161,7 +161,10 @@
           "holdweekly": "Idle (Weekly)",
           "programming": "Programming",
           "cleaning": "Cleaning",
-          "init": "Checking Environment"
+          "init": "Checking Environment",
+          "waiting": "Starting - waiting for robot",
+          "notresponding": "Robot not responding",
+          "error": "Error"
         }
       },
       "clean_mode": {

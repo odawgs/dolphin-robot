@@ -1,3 +1,5 @@
+import time
+
 from custom_components.mydolphin_plus.common.calculated_state import CalculatedState
 from custom_components.mydolphin_plus.common.clean_modes import CleanModes
 from custom_components.mydolphin_plus.common.consts import (
@@ -22,6 +24,7 @@ from custom_components.mydolphin_plus.common.consts import (
     DATA_SYSTEM_STATE_TIME_ZONE_NAME,
     DATA_SYSTEM_STATE_TURN_ON_COUNT,
     DEFAULT_TIME_ZONE_NAME,
+    ROBOT_RESPONSE_TIMEOUT,
 )
 from custom_components.mydolphin_plus.common.joystick_direction import JoystickDirection
 from custom_components.mydolphin_plus.common.power_supply_state import PowerSupplyState
@@ -34,11 +37,15 @@ class SystemDetails:
     _is_updated: bool
     _data: dict
     _supported_activities: list[str]
+    _waiting_since: float | None
 
     def __init__(self):
         self._is_updated = False
         self._data = {}
         self._supported_activities = list(JoystickDirection)
+
+        # When the power supply came on with the robot not yet reporting in
+        self._waiting_since = None
 
     @property
     def is_updated(self) -> bool:
@@ -92,8 +99,11 @@ class SystemDetails:
     def time_zone(self) -> str | None:
         return self._data.get(ATTR_TIME_ZONE)
 
-    def update(self, aws_data: dict) -> bool:
-        new_data = self._get_updated_data(aws_data)
+    def update(self, aws_data: dict, now: float | None = None) -> bool:
+        if now is None:
+            now = time.time()
+
+        new_data = self._get_updated_data(aws_data, now)
 
         changed_keys = [key for key in new_data if new_data[key] != self._data.get(key)]
 
@@ -105,8 +115,7 @@ class SystemDetails:
 
         return was_changed
 
-    @staticmethod
-    def _get_updated_data(aws_data: dict):
+    def _get_updated_data(self, aws_data: dict, now: float):
         system_state = aws_data.get(DATA_SECTION_SYSTEM_STATE, {})
         power_supply_state = system_state.get(
             DATA_SYSTEM_STATE_PWS_STATE, PowerSupplyState.OFF.value
@@ -129,6 +138,17 @@ class SystemDetails:
         calculated_state = CalculatedState.OFF
         vacuum_state = VacuumActivity.DOCKED
 
+        is_waiting_for_robot = (
+            power_supply_state == PowerSupplyState.ON
+            and robot_state == RobotState.NOT_CONNECTED
+        )
+
+        if not is_waiting_for_robot:
+            self._waiting_since = None
+
+        elif self._waiting_since is None:
+            self._waiting_since = now
+
         if power_supply_state == PowerSupplyState.ERROR:
             calculated_state = CalculatedState.ERROR
             vacuum_state = VacuumActivity.ERROR
@@ -145,16 +165,45 @@ class SystemDetails:
                 calculated_state = CalculatedState.CLEANING
 
         elif power_supply_state == PowerSupplyState.ON:
-            if robot_state == RobotState.INIT:
-                calculated_state = CalculatedState.INIT
+            # The power supply being on only means the command arrived; the
+            # robot is cleaning only once it reports in itself.
+            if robot_state == RobotState.NOT_CONNECTED:
+                waited = now - self._waiting_since
 
-            elif robot_state not in [RobotState.NOT_CONNECTED, RobotState.FINISHED]:
-                calculated_state = CalculatedState.CLEANING
+                if waited >= ROBOT_RESPONSE_TIMEOUT.total_seconds():
+                    calculated_state = CalculatedState.NOT_RESPONDING
+                    vacuum_state = VacuumActivity.ERROR
 
-            if mode == CleanModes.PICKUP:
-                vacuum_state = VacuumActivity.RETURNING
+                else:
+                    calculated_state = CalculatedState.WAITING
+
+                    # A robot that drops out mid-cycle stays cleaning during
+                    # the grace period, so it does not look like a finish.
+                    was_active = self._data.get(ATTR_VACUUM_STATE) in [
+                        VacuumActivity.CLEANING,
+                        VacuumActivity.RETURNING,
+                    ]
+
+                    vacuum_state = (
+                        self._data.get(ATTR_VACUUM_STATE)
+                        if was_active
+                        else VacuumActivity.IDLE
+                    )
+
+            elif robot_state == RobotState.FINISHED:
+                calculated_state = CalculatedState.OFF
+
             else:
-                vacuum_state = VacuumActivity.CLEANING
+                if robot_state == RobotState.INIT:
+                    calculated_state = CalculatedState.INIT
+
+                else:
+                    calculated_state = CalculatedState.CLEANING
+
+                if mode == CleanModes.PICKUP:
+                    vacuum_state = VacuumActivity.RETURNING
+                else:
+                    vacuum_state = VacuumActivity.CLEANING
 
         elif power_supply_state == PowerSupplyState.HOLD_DELAY:
             calculated_state = CalculatedState.HOLD_DELAY
