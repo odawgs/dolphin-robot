@@ -34,8 +34,7 @@ def _async_get_diagnostics(
     """Return diagnostics for a config entry."""
     _LOGGER.debug("Getting diagnostic information")
 
-    device_data = coordinator.get_device()
-    identifiers = device_data.get("identifiers")
+    identifiers = coordinator.get_device_identifiers()
     debug_data = coordinator.get_device_debug_data()
 
     data = async_redact_data(debug_data, TO_REDACT)

@@ -254,6 +254,11 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
 
         return data
 
+    def get_device_identifiers(self) -> set[tuple[str, str]]:
+        serial_number = self.config_manager.serial_number
+
+        return {(DEFAULT_NAME, serial_number)}
+
     def get_device(self) -> DeviceInfo:
         data = self.api_data
         device_name = self.robot_name
@@ -263,10 +268,8 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
         sw_version = pws_version.get("pwsSwVersion")
         hw_version = pws_version.get("pwsHwVersion")
 
-        serial_number = self.config_manager.serial_number
-
         device_info = DeviceInfo(
-            identifiers={(DEFAULT_NAME, serial_number)},
+            identifiers=self.get_device_identifiers(),
             name=device_name,
             model=model,
             manufacturer=MANUFACTURER,
