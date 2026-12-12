@@ -40,6 +40,7 @@ from ..common.consts import (
     SIGNAL_DEVICE_NEW,
 )
 from ..common.integration_info import IntegrationInfo
+from ..common.redact import redact
 from ..models.config_data import ConfigData
 from ..models.exceptions import LoginError, TransientLoginError
 from .config_manager import ConfigManager
@@ -317,7 +318,7 @@ class RestAPI:
 
         self._async_dispatcher_send(SIGNAL_DEVICE_NEW, self._config_manager.entry_id)
 
-        _LOGGER.debug(f"API Data updated: {self.data}")
+        _LOGGER.debug(f"API Data updated: {redact(self.data)}")
 
     async def _login(self):
         if self._config_manager.refresh_token is None:
