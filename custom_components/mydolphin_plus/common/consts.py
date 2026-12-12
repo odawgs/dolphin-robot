@@ -131,6 +131,14 @@ WS_RECONNECT_INTERVAL = timedelta(minutes=1)
 # Reconnection backoff settings
 RECONNECT_BACKOFF_BASE = timedelta(minutes=1)  # Initial retry interval
 RECONNECT_BACKOFF_MAX = timedelta(minutes=15)  # Maximum backoff time
+
+# How long the power supply may be on before the robot itself reports in.
+# A healthy start shows the robot as "init" within seconds.
+ROBOT_RESPONSE_TIMEOUT = timedelta(minutes=3)
+
+# Ask the shadow for fresh state this many seconds after every command,
+# rather than waiting for the next 30 second poll.
+COMMAND_FOLLOW_UP_DELAYS = (3, 10)
 RECONNECT_MAX_ATTEMPTS_BEFORE_MAX = (
     4  # Attempts before reaching max (1, 2, 4, 8, 15 min pattern)
 )

@@ -104,9 +104,16 @@ class MyDolphinPlusBaseEntity(CoordinatorEntity):
             self.entity_description, key
         )
 
+        # Number entities include the cycle times, which are only saved
+        # locally; the LED intensity number checks the link itself.
+        if self.entity_description.platform != Platform.NUMBER:
+            self._local_coordinator.ensure_cloud_connected()
+
         await async_device_action(self.entity_description, *kwargs)
 
         await self.coordinator.async_request_refresh()
+
+        self._local_coordinator.schedule_command_follow_up()
 
     def update_component(self, data):
         pass

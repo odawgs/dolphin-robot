@@ -235,12 +235,15 @@
         "name": "Status",
         "state": {
           "cleaning": "Cleaning",
+          "error": "Error",
           "holddelay": "Idle (Delay)",
           "holdweekly": "Idle (Weekly)",
           "init": "Checking Environment",
+          "notresponding": "Robot not responding",
           "off": "Off",
           "on": "On",
-          "programming": "Programming"
+          "programming": "Programming",
+          "waiting": "Starting - waiting for robot"
         }
       }
     },
