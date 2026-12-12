@@ -36,6 +36,7 @@ from ..common.consts import (
     TOKEN_PARAMS,
 )
 from ..common.entity_descriptions import MyDolphinPlusEntityDescription
+from ..common.redact import redact
 from ..models.config_data import ConfigData
 
 _LOGGER = logging.getLogger(__name__)
@@ -348,7 +349,7 @@ class ConfigManager:
 
         await self._load_config_from_file()
 
-        _LOGGER.info(f"loaded: {self._data}")
+        _LOGGER.info(f"loaded: {redact(self._data)}")
         should_save = False
 
         if self._data is None:
@@ -425,8 +426,8 @@ class ConfigManager:
             entry_data = store_data.get(self._entry_id, {})
 
             _LOGGER.debug(
-                f"Storing config data: {json.dumps(self._data)}, "
-                f"Exiting: {json.dumps(entry_data)}"
+                f"Storing config data: {json.dumps(redact(self._data))}, "
+                f"Exiting: {json.dumps(redact(entry_data))}"
             )
 
             for key in self._data:
